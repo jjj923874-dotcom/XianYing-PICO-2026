@@ -1,0 +1,16 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "FriendlyName": "XianYing Darkroom Tour",
+  "Description": "A01–A02 rotation-only XR guided darkroom tour.",
+  "Category": "Gameplay",
+  "Modules": [
+    {"Name": "XianYingDarkroomTour", "Type": "Runtime", "LoadingPhase": "Default"},
+    {"Name": "XianYingDarkroomTourEditor", "Type": "Editor", "LoadingPhase": "Default"}
+  ],
+  "Plugins": [
+    {"Name":"ProceduralMeshComponent","Enabled":true},
+    {"Name": "EnhancedInput", "Enabled": true},
+    {"Name": "Niagara", "Enabled": true}
+  ]
+}

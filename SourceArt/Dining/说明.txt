@@ -1,0 +1,30 @@
+《显影》孙子 —— 只绑骨骼、不带动作 v01
+2026-12-18　cz
+
+孙子已经绑好骨骼，没有任何动作，站姿是 A 字（两臂张开向下），
+接手的人可以自己设计、做任何动作。
+
+【文件】
+  SK_Grandson_Rig.fbx   推荐导入 UE 用（带贴图）
+  SK_Grandson_Rig.glb   同样的内容，GLB 格式（Blender、网页、Tripo 等也能打开）
+  孙子_绑骨_无动作.blend                    Blender 工程，孙子在里面，可以直接开始做动作
+  Textures/                                   贴图（颜色图 BaseColor、法线图 Normal）
+
+【规格】
+  身高 1.25 米（已放大到真实尺寸，单位米/厘米正确）
+  脚底在地面（Z=0），身体中心在原点，面朝 Blender 的 -Y（导进 UE 后面朝 +Y）
+  面数约 1.9 万三角面，适合 PICO
+  骨骼：41 根，人形（Tripo 自动绑定 v1.0）（和爷爷的骨骼名字完全一样）：
+    Root / Hip / Pelvis / Waist / Spine01 / Spine02 / NeckTwist01 / NeckTwist02 / Head
+    L_/R_ Clavicle、Upperarm、Forearm、Hand（手臂）
+    L_/R_ Thigh、Calf、Foot、ToeBase（腿）
+    以及若干 Twist 防扭曲辅助骨骼（跟着主骨骼走，一般不用手动调）
+
+【导入 UE】
+  拖 FBX 进内容浏览器 → 勾「骨骼网格体」→ 导入。
+  和爷爷骨骼一样，动画可以互相共用。
+
+【注意】
+  · 没有手指骨骼：手只能整体动，手指一直伸直。需要的话要在 Blender 里自己加。
+  · 没有表情骨骼 / 表情控制：表情固定是温和微笑。
+  · 想用 Mixamo 等动作库时，骨骼名字不一样，需要做重定向（UE 的 IK Retargeter 可以做）。

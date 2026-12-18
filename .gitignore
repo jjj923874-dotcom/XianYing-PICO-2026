@@ -1,0 +1,29 @@
+.DS_Store
+/Binaries/
+/DerivedDataCache/
+/Intermediate/
+/Saved/
+/.vs/
+/Plugins/**/Intermediate/
+/Config/UserEngine.ini
+
+# Additional Unreal Engine exclusions
+/Plugins/**/Saved/
+/Plugins/**/DerivedDataCache/
+/.idea/
+/.vscode/
+*.xcuserstate
+*.apk
+*.aab
+*.obb
+*.ipa
+*.log
+
+# Credentials and signing files
+.env
+.env.*
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
