@@ -1,8 +1,0 @@
-{
-	"BuildId": "55116800",
-	"Modules": 
-	{
-		"XianYingDarkroomTour": "libUnrealEditor-XianYingDarkroomTour.dylib",
-		"XianYingDarkroomTourEditor": "libUnrealEditor-XianYingDarkroomTourEditor.dylib"
-	}
-}

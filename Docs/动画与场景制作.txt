@@ -1,0 +1,8 @@
+﻿第四关使用旧 k.ply，标签 XY12Kitchen。孙子动画按 30 fps 烘焙，爷爷按 10 fps 烘焙，UE 插值。爷爷从原始 h.fbx 重建，增加 Hand.L 腕部控制，提前抬手，从背后绕至孙子外肩。高斯场景、演员、椅子在快门后隐藏。合照来自 UE 离屏演出。
+木椅使用 Kirill Sannikov 的 Painted Wooden Chair 02，Poly Haven，CC0。每把 1246 三角面，按坐姿缩放，颜色和环境光遮蔽贴图处理成暖棕木色，两把椅子共用贴图。源文件在 SourceArt/Dining/Chair13。
+https://polyhaven.com/a/painted_wooden_chair_02
+https://polyhaven.com/license
+
+第五关使用 SourceArt/Wall/livingrepaired1.ply，标签 XY13Wall。原始 PLY 有 1574177 点，左侧门洞之外缺少场景，使用同一客厅的侧窗区域延伸门后空间。需要重导时先从 SourceArt/Dining 执行 annex13.py 生成 living13.ply，再由 UE 执行 finalwall13.py。相框缩放和贴墙坐标由 StoryMode.cpp 的 Print 和 Update 同步控制。修改机位或墙面须同步调整两处。默认无需重导高斯，kitchen12.py、finalwall13.py 仅用于重设场景。不要改 Production 占位地图。
+动画编辑文件在 SourceArt/Dining/Generated13/XY13.blend，30 fps，552 帧孙子入场，915 帧快门。工作目录为 SourceArt/Dining。重建顺序为 Blender 后台 recover12.py，Python adapt.py、motion12.py、hug13.py，Blender 后台 blender13.py。重建会覆盖已有动作文件，先备份。手动改完动作后在打开该 blend 的 Blender 中运行 export13.py，再将 Generated13 下的 g.mesh、b.mesh 复制到 Content/Story45。使用 Python check13.py 和 Blender 后台 test13.py 检测两人搭肩接触。chair13.py 重新生成椅子资源。StoryProof 模式使用 -ForceRes -ResX=1800 -ResY=1440，再运行 photo13.py 更新 print.bin。运行依赖 Blender 5.2.2、Python 3.12、NumPy、SciPy、Pillow、OpenCV。
+验证范围为桌面离屏和动画网格采样。未连接 PICO，双眼排序、转头稳定性、性能、音画同步和循环仍需真机验收。碰撞检测只针对爷爷搭肩侧手臂与孙子，无法保证任意时间和所有物体零穿插。

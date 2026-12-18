@@ -1,0 +1,6 @@
+显影 五关测试版 v1.4 / com.xianying.fivemerge / ARM64 ASTC Development
+第一关采用本地暗房，第四、五关采用本地 v1.3 L_VR45。Config/DefaultEngine.ini 恢复暗房入口并使用独立包名，DefaultGame.ini 关闭 PairPreview。
+第二、三关取自 XianYing_Five_Test_PICO_ARM64_v1.1.2.apk.1，100 个已烘焙资源见 donor14.sha256。原生代码和材质由本地 UE 5.8.4 编译。MemoryArrival.cpp/h 加载 Content/Story45/B01_Cues.bin、B02_Cues.bin，字幕数据保存在 Tools/cues14.json。
+重打包前配置本机 Android 环境，准备 Python 3 和 UE 5.8.4，运行 Tools/Build14.ps1 -EngineRoot <UE安装根目录>。脚本在 Cook 完成后将 Donor14 资源覆盖至 Saved/Cooked，再跳过 Cook 打包。单独重新 Cook 会覆盖合入资源。若修改第二三关，请同步更新 Donor14 及校验清单或改用对应可编辑工程。脚本尚未独立复跑。
+桌面工程触发拍照及无输入自动拍照两条流程均返回暗房。APK 签名及对齐通过，最终 APK 解包比对二三关 100 项、一四五关及字幕 24 项通过。桌面测试不覆盖合入的 Android 资源。未做 PICO 实机验证，需核对二三关加载、字幕、手柄及捏合、转头边界、搭肩及第五关回暗房。
+SHA256 37F21F1992084B678743A83287D98384907E6B480F3D5CB4FA9F21AB10ADB764

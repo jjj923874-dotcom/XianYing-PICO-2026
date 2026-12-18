@@ -1,0 +1,28 @@
+﻿显影 v1.9 ｜ UE 5.8.4 ｜ com.xianying.fivemerge ｜ 版本码 10
+本版只改声音平衡，基于 v1.8，其余内容未动。改动者 cz，2026-12-19。
+
+一、改了什么
+真机反馈背景音乐太响、台词偏小。按 v1.8 源音频和序列音量曲线实测后调整：
+第一关 暗房：原来旁白比音乐还低约 4 dB。现音乐 ×0.2（约 -14 dB），旁白 ×1.4（约 +3 dB），旁白高出音乐约 13 dB。
+第二、三关 客厅、花园：原来台词比音乐高 15~16 dB。现音乐和环境声 ×0.6（约 -4.4 dB），台词 ×1.2（约 +1.6 dB）。峰值本就偏高的 B01_Dialogue_34 不提，B01_Monologue_24 只 ×1.1，防止破音。
+第四、五关 餐厅、遗照墙：Content/Story45/dialog.pcm 是音乐和台词已混好的一条轨。用 SourceArt/Dining 的 B03_01、B04_01、B04_02 和 SourceArt/Wall/voice.mp3 对齐分离出台词，重新混音：音乐 ×0.6，台词 ×1.15，峰值限幅在 -5.5 dBFS。台词高出音乐从约 15 dB 提到约 21 dB。长度、格式与原文件完全相同（48 kHz 立体声 16 位，87.509 秒）。
+
+二、改动文件
+Plugins/XianYingDarkroomTour/Source/XianYingDarkroomTour/Public/XYAudioMix.h（新增）
+  一张“声音资产 → 倍数”表。每张地图初始化时把倍数乘到 SoundWave 的 Volume 上，同一个对象只乘一次。
+  第二、三关音频在打包时会被 Donor14 旧烘焙文件覆盖，改源资产无效，所以用运行时倍数，覆盖层照常可用。
+  只在打包游戏和 -game 模式生效；编辑器里（含 PIE）不改，避免把倍数误存进资产。要微调只改这张表。
+Plugins/XianYingDarkroomTour/Source/XianYingDarkroomTour/Private/DarkroomTour.cpp
+  在 OnPostWorldInitialization 里调用 XYAudioMix::Apply()。原有全局增益 1.65 保留。
+Content/Story45/dialog.pcm  重新混音后的第四、五关音轨。
+SourceArt/Wall/Story45_runtime_v19.wav、remix19.py  新音轨的 WAV 版和混音脚本。v1.8 原轨仍是 Story45_runtime.wav。
+Config/DefaultEngine.ini  StoreVersion 9→10，VersionDisplayName 1.8→1.9，可直接覆盖安装 v1.8。
+
+三、验证
+Mac 上编译 XianYingEditor 通过。以 -game 模式运行 Production/living_room，日志出现 16 行 “XY19 mix …”，倍数全部生效，无报错。
+本包没有新 APK：cz 的 Mac 没有安卓打包环境。请在 Windows 打包机上照 00_先读我 第三节运行 .\Tools\UE.ps1 -Task Android，产物仍在 Builds/Merge18/Android_ASTC。
+未做 PICO 真机试听，请装机后确认三处音量。
+
+四、未解决：第二关开场闪退
+v1.8 真机进入第二关客厅后立即闪退，本版没有修。原因需要头显日志才能确定，可在打包机连头显后运行 .\Tools\UE.ps1 -Task Log 收集。
+从代码看的可疑点（未证实）：v1.8 新增、只在头显运行的 XYCaption.cpp 合成路径（2048×2048 临时纹理加 FaceLocked 立体层，每帧更新）；第二关地图、高斯场景和音频来自 Donor14 旧烘焙文件，与新代码混用。v1.4 到 v1.8 均未做真机验证。

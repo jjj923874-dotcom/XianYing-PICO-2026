@@ -1,0 +1,12 @@
+﻿显影 v1.7 ｜ UE 5.8.4 ｜ 版本码 8
+基于 v1.6，保留暗房自由转头。花园场景沿用 v1.6。五关共用 XYCaption.cpp。字幕中心在标准取景框从底部向上三分之一处，与十字同深。广角切换仍用标准框定位，第一、五关不画取景框。
+第一关依照 LS_A_Darkroom_Voice 时间减 1.5 秒，第四、五关使用 StoryMode 的播放时间。修改 Tools/cues17.json 后用装有 Pillow 和微软雅黑粗体的 Python 在交接包根目录运行 python Tools/captions17.py XianYing。第二、三关仍使用 cues14.json 与 captions15.py。重新打包需保留 Story45 目录。
+桌面无声离屏模拟的触发记录如下。尚未验证 PICO 双眼显示、实际听感和音画同步。
+Press Darkroom 17/17
+Press B01 38/38
+Press B02 25/25
+Press Story 24/24
+NoPress Darkroom 17/17
+NoPress B01 38/38
+NoPress B02 25/25
+NoPress Story 24/24

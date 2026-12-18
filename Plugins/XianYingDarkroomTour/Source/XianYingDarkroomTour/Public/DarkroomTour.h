@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameModeBase.h"
+
+#include "XYCaption.h"
 #include "DarkroomTour.generated.h"
 
 class UCameraComponent;
@@ -122,8 +124,11 @@ private:
     TWeakObjectPtr<UChildActorComponent> TrackedHands;
     FTransform PreviousHandsTransform = FTransform::Identity;
     FQuat Facing = FQuat::Identity;
+
     FQuat HeadOrientation = FQuat::Identity;
     FRotator DesktopLook = FRotator::ZeroRotator;
+    FXYCaption Words;
+    TWeakObjectPtr<class ULevelSequencePlayer> VoicePlayer;
     float Elapsed = 0;
     int32 MappingPriority = 0;
     bool bPendingAutoStart = false;

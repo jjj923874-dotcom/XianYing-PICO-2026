@@ -9,6 +9,9 @@ class UStoryLens : public UCameraComponent
 {
  GENERATED_BODY()
 public:
+ bool HavePose=false;
+ double PrevYaw=0, ContinuousYaw=0;
+ FRotator HeldView=FRotator::ZeroRotator;
  virtual void GetCameraView(float DeltaTime,FMinimalViewInfo& DesiredView) override;
 #if WITH_EDITOR
  FRotator Probe=FRotator::ZeroRotator;
@@ -25,6 +28,7 @@ public:
  virtual void BeginPlay() override;
  virtual void Tick(float Delta) override;
  virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+ bool PairPreview=false;
  FStoryScene* Scene=nullptr;
 };
 UCLASS()

@@ -1,0 +1,55 @@
+﻿显影 v1.5  |  UE 5.8.4  |  Android ARM64 ASTC Development
+应用 XianYing Five 1.5  包名 com.xianying.fivemerge  版本码 6
+
+第一关
+L_Darkroom 使用 Darkroom_500k_Final。保留原路线与交互物体。旧 2M 资产保留供回退。LS_A_Darkroom_Voice 的声音换成 S_Darkroom_Narration15，使用 SourceArt/Darkroom/独白.mp3 的 48 kHz 单声道解码版，从 1.5 秒开始，移除地图中旧 A03 占位语音 Actor，保留原资产。DarkroomPhotoInteraction.cpp 在抓持时完成一次有效抬起和回落后自动显影，松手放稳进入回忆。
+
+第二、三关
+XianYingDarkroomTour 的 MemoryArrival.cpp 和 DarkroomTour.cpp 使用 XYBoundedHead.h，记录连续偏航、限制角度并保留有效姿态。第二三关跳过重复的相机晚更新。M_Caption15 使用透明度和禁用深度测试，字幕上移，提示单独放在取景框上部。Tools/captions15.py 配合 cues14.json、Pillow 和微软雅黑粗体重新生成 B01、B02 字幕，参数为工程 XianYing 目录。不要再运行旧版 captions14.py。
+爷爷保留模型和动作，提升两张 BaseColor 的压缩质量，启用三线性过滤、锐化缩小层级并常驻贴图。Tools/chapters.py 排除六个预烘焙贴图文件，Tools/Build14.ps1 用 Docs/donor15.sha256 复核其余 94 个文件。脚本沿用原文件名。请从 Tools/UE.ps1 调用。
+第四关合影保持原样。第五关在 StoryMode.cpp 中调整撕开后的 UV 裁切中心和留白，保持照片比例、演出时间和墙面位置。
+
+验证边界
+桌面无声离屏回归覆盖两条流程，下方为事件摘录。模拟姿态包含反向返回、跨越正负 180 度、俯仰极限和短时追踪无效。未验证实机画面、追踪、手势、声音和运行帧率。爷爷的具体异常缺少实机截图，当前处理针对贴图细节和遗照构图。请重点复测。
+
+XY15 boundary tests passed
+DarkroomDeveloper stroke target=1.000
+XYMemory travel
+XY15 subtitle intervals 39
+XY15 photo hint
+XY11 B01 auto shutter after 5s
+B01 first photo taken at 108.667, 2 frames remaining
+XY15 subtitle intervals 26
+XY15 photo hint
+XY11 B02 auto shutter after 5s
+B02 second photo taken at 57.933, 1 frame remaining
+XY5 Garden to Dining at 72.933
+XY12 kitchen actors 1
+XY13 wall actors 1
+VR45 stage 0 at 0.000
+VR45 stage 1 at 18.400
+VR45 stage 2 at 30.534
+VR45 stage 3 at 43.533
+VR45 stage 4 at 50.933
+VR45 stage 5 at 56.600
+VR45 stage 6 at 85.066
+XY5 Wall to Darkroom
+
+XY15 boundary tests passed
+DarkroomDeveloper stroke target=1.000
+XYMemory travel
+XY15 subtitle intervals 39
+B01 first photo taken at 108.667, 2 frames remaining
+XY15 subtitle intervals 26
+B02 second photo taken at 57.933, 1 frame remaining
+XY5 Garden to Dining at 72.933
+XY12 kitchen actors 1
+XY13 wall actors 1
+VR45 stage 0 at 0.000
+VR45 stage 1 at 18.400
+VR45 stage 2 at 30.534
+VR45 stage 3 at 43.533
+VR45 stage 4 at 50.933
+VR45 stage 5 at 56.600
+VR45 stage 6 at 85.066
+XY5 Wall to Darkroom

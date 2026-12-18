@@ -1,4 +1,9 @@
 #include "StoryMode.h"
+#include "Engine/Engine.h"
+#include "IXRTrackingSystem.h"
+#include "Misc/ConfigCacheIni.h"
+#include "XYFinderMark.h"
+#include "XYCaption.h"
 #include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
 #include "ProceduralMeshComponent.h"
@@ -8,10 +13,6 @@
 #include "Kismet/GameplayStatics.h"
 #include "HeadMountedDisplayFunctionLibrary.h"
 #include "Misc/FileHelper.h"
-#include "Dom/JsonValue.h"
-#include "Dom/JsonObject.h"
-#include "Serialization/JsonReader.h"
-#include "Serialization/JsonSerializer.h"
 #include "Misc/Paths.h"
 #include "Serialization/MemoryReader.h"
 #include "Engine/World.h"
@@ -35,7 +36,7 @@ struct Performer {
  void Load(Mesh* Target,const TCHAR* Name){
   Part=Target;auto Bytes=Data(Name);FMemoryReader Ar(Bytes);
   int32 Indices=0;Ar<<N<<Indices<<Frames<<Start;
-  if(N<=0||N>50000||Frames<1||Frames>400||Indices<=0||Indices>400000||Bytes.Num()!=16+N*9+Indices*4+N*Frames*6)UE_LOG(LogTemp,Fatal,TEXT("Invalid 45 actor"));
+  if(N<=0||N>85000||Frames<1||Frames>1000||Indices<=0||Indices>510000||Bytes.Num()!=16+N*9+Indices*4+N*Frames*6)UE_LOG(LogTemp,Fatal,TEXT("Invalid 45 actor"));
   TArray<FVector2D> UV;TArray<int32> Tri;TArray<FColor> Colors;
   for(int i=0;i<N;i++){float x,y;Ar<<x<<y;UV.Emplace(x,y);}
   Tri.SetNumUninitialized(Indices);Ar.Serialize(Tri.GetData(),Indices*4);
@@ -45,7 +46,7 @@ struct Performer {
   Part->CreateMeshSection(0,V,Tri,{},UV,Colors,{},false);
  }
  void Pose(float t,bool update=true){
-  float f=FMath::Clamp((t-Start)*10.f,0.f,float(Frames-1));
+  float f=FMath::Clamp((t-Start)*(Frames-1)/(30.5f-Start),0.f,float(Frames-1));
   int32 lo=int32(f);float k=f-lo;
   const int16* p=Positions.GetData()+lo*N*3;const int16* q=lo+1<Frames?p+N*3:p;
   for(auto& pt:V){
@@ -61,8 +62,7 @@ struct FStoryScene {
  TMap<FString,UTexture2D*> Textures;
  TArray<MID*> Dining,Living;
  TArray<Mesh*> First,Second;
- TArray<Mesh*> Chair;
- TArray<FVector> Offset;
+ Mesh* MovingSeat=nullptr;
  TArray<Mesh*> Frame;
  TArray<MID*> Borders;
  TArray<Mesh*> Paper;
@@ -73,6 +73,62 @@ struct FStoryScene {
  float Time=-1,LastPose=-1;
  int Stage=-1;
  UCameraComponent* Eyes=nullptr;
+ FXYCaption Words;
+ Mesh* Finder=nullptr;
+ TArray<AActor*> Kitchens,Walls;
+ void ShowWall(bool visible){
+  for(auto* K:Walls)if(IsValid(K)){
+   K->SetActorHiddenInGame(!visible);
+   K->GetRootComponent()->SetVisibility(visible,true);
+  }
+ }
+ void ShowKitchen(bool visible){
+  for(auto* K:Kitchens)if(IsValid(K)){
+   K->SetActorHiddenInGame(!visible);
+   K->GetRootComponent()->SetVisibility(visible,true);
+  }
+ }
+ void BuildFinder(){
+  Eyes=Owner->FindComponentByClass<UCameraComponent>();
+  Finder=Make(TEXT("white"),FLinearColor::White);
+  Finder->AttachToComponent(Eyes,FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+  // Match the living-room opening while keeping the frame in front of the paper.
+  constexpr double depth=70,half=depth*109/240*XYFinderMark::ApertureScale;
+  TArray<FVector> points;TArray<int32> tri;TArray<FColor> colors;
+  int rings=0;
+  auto contour=[&](double offset,int shade){
+   const int first=points.Num();
+   for(int corner=0;corner<4;corner++){
+    double cy=(corner==0||corner==3?1:-1)*(half-3.4);
+    double cz=(corner<2?1:-1)*(half-3.4);
+    for(int s=0;s<=16;s++){
+     double angle=(corner+s/16.)*UE_HALF_PI;
+     double r=3.4+offset;
+     points.Emplace(depth,cy+r*FMath::Cos(angle),cz+r*FMath::Sin(angle));
+     colors.Emplace(shade,shade,shade,255);
+    }
+   }
+   if(rings++)for(int k=0;k<68;k++){
+    int a=first+k,b=first+(k+1)%68;
+    tri.Append({a-68,b-68,b,a-68,b,a});
+   }
+  };
+  contour(0,13);contour(.23,39);contour(.52,6);contour(1.15,2);
+  contour(2.5,3);contour(3.25,10);contour(3.8,3);contour(5,0);contour(800,0);
+  for(int sy:{-1,1})for(int sz:{-1,1}){
+   auto tab=[&](double y0,double z0,double y1,double z1){
+    int a=points.Num();
+    for(auto p:{FVector2D(y0,z0),FVector2D(y0,z1),FVector2D(y1,z1),FVector2D(y1,z0)}){
+     points.Emplace(depth,sy*(half-p.X),sz*(half-p.Y));colors.Emplace(136,135,126,255);
+    }
+    tri.Append({a,a+1,a+2,a,a+2,a+3});
+   };
+   tab(3,3,7,3.22);tab(3,3.22,3.22,7);
+  }
+  XYFinderMark::Append(depth,half*2,points,tri,colors);
+  Finder->CreateMeshSection(0,points,tri,{}, {},colors,{},false);
+ }
+
  Mesh* Make(const FString& Key,FLinearColor Tint,TArray<MID*>* Group=nullptr){
   auto* M=NewObject<Mesh>(Owner);M->SetupAttachment(Owner->GetRootComponent());
   M->SetMobility(EComponentMobility::Movable);M->SetCollisionEnabled(ECollisionEnabled::NoCollision);M->SetCastShadow(false);M->RegisterComponent();
@@ -108,18 +164,12 @@ struct FStoryScene {
   M->SetRelativeLocation(P);M->SetRelativeScale3D(Size);return M;
  }
  void Seat(bool moving){
-  auto add=[&](double x,double y,double z,double w,double d,double h,FColor col){
-   FVector off(-y,x,z-131);
-   auto* m=Box(FVector(232,moving?55.6:-20.3,0)+off,FVector(d,w,h),col,Dining);
-   if(moving){Chair.Add(m);Offset.Add(off);}
-  };
-  FColor wood(79,33,17),light(133,63,29);
-  for(double x:{-19.,19.})for(double y:{-17.,17.})add(x,y,y<0?44:21,3.7,4,y<0?88:42,wood);
-  for(double z:{75.,86.5})add(0,-17.5,z,42,4.3,7.5,wood);
-  add(0,0,41,44.5,42,4,wood);
-  for(int j=-2;j<=2;j++)add(0,8.3*j,43.5,44.5,8.1,1.2,light);
+  Performer StaticSeat;
+  Mesh* Part=Make(TEXT("Chair_Walnut"),FLinearColor::White,&Dining);
+  StaticSeat.Load(Part,moving?TEXT("Chair_B.mesh"):TEXT("Chair_G.mesh"));
+  Part->SetRelativeLocation(FVector(232,moving?55.6:-20.3,0));
+  if(moving)MovingSeat=Part;
  }
-
  void Room(TArray<MID*>& G,bool live){
   // front at X=320, width 600. Side walls, beams and floor in world space
   Panel(live?TEXT("living"):TEXT("dine"),FVector(320,0,live?10:13),600,live?282:293,G);
@@ -166,10 +216,10 @@ struct FStoryScene {
     float axis=a==0?-.5f:(a==1?.493f:.5f);
     if(!j){
      fx=FMath::Lerp(fx,axis*47,crop);fz=FMath::Lerp(fz,(.5f-y)*64,crop);
-     u=FMath::Lerp(u,(415.f+axis*219-129)/822,crop);
+     u=FMath::Lerp(u,(0.329f+axis*.335f),crop);
      y= i/256.f;
     }
-    float vv=j?y:FMath::Lerp(y,(369+(y-.5f)*295-121)/837,crop);
+    float vv=j?y:FMath::Lerp(y,(.275f+(y-.5f)*.456f),crop);
     V.Emplace(depth,fx,fz);UV.Emplace(u,vv);
     if(init&&i&&a){int b=V.Num()-1;Tr.Append({b-4,b-3,b,b-4,b,b-1});}
    }
@@ -180,17 +230,32 @@ struct FStoryScene {
   PaperMat[j]->SetScalarParameterValue(TEXT("Grey"),Ease(t,48.78,50.43));
   float val=(j?1-gone:1)*(1-Ease(t,85,87.45));
   PaperMat[j]->SetVectorParameterValue(TEXT("Tint"),FLinearColor(val,val,val));
-  Paper[j]->SetRelativeLocation(FVector(211.4*fly,7.35*fly,100.6*fly));
+  const double k=1-.38*fly;
+  Paper[j]->SetRelativeScale3D(FVector(k));
+  Paper[j]->SetRelativeLocation(FVector(106*(1-k)+62*fly,-5*fly,52.7*fly));
  }
  void Start(AStoryViewer* A){
   Owner=A;Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/XianYing/Cinematics/VR45/M_Story.M_Story"));
   if(!Base)UE_LOG(LogTemp,Fatal,TEXT("VR45 missing material"));
-  Eyes=Owner->FindComponentByClass<UCameraComponent>();
-  Room(Dining,false);Room(Living,true);Seat(false);Seat(true);
+  BuildFinder();
+  UGameplayStatics::GetAllActorsWithTag(A->GetWorld(),TEXT("XY12Kitchen"),Kitchens);
+  UE_LOG(LogTemp,Display,TEXT("XY12 kitchen actors %d"),Kitchens.Num());
+  if(Kitchens.IsEmpty()){Room(Dining,false);}
+  else {Box(FVector(160,0,-143),FVector(640,840,1),FColor(52,9,44),Dining);}
+  UGameplayStatics::GetAllActorsWithTag(A->GetWorld(),TEXT("XY13Wall"),Walls);
+  UE_LOG(LogTemp,Display,TEXT("XY13 wall actors %d"),Walls.Num());
+  if(Walls.IsEmpty()){Room(Living,true);}
+  else {
+   for(double side:{-1.,1.}){
+    Box({0,side*990.,0},{2000,5,1600},FColor(200,113,85),Living);
+    Box({side*990.,0,0},{5,2000,1600},FColor(200,113,85),Living);
+   }
+  }
+  Seat(false);Seat(true);
   Grandpa.Load(Make(TEXT("g"),FLinearColor::White,&Dining),TEXT("g.mesh"));
   Boy.Load(Make(TEXT("b"),FLinearColor::White,&Dining),TEXT("b.mesh"));
   // Raise the whole dining set together, including the moving chair.
-  for(auto* M:First)M->AddRelativeLocation(FVector(0,0,29));
+  for(auto* M:First)M->AddRelativeLocation(FVector(-57,0,46));
   for(int j=0;j<2;j++){Paper.Add(Make(TEXT("print"),FLinearColor::White,&PaperMat));Print(j,0,true);}
   Frame.Add(Box({106.35,0,0},{.45,53,70},FColor(202,193,178),Borders));
   Frame.Add(Box({107.5,0,0},{1.6,61,83},FColor(14,12,11),Borders));
@@ -200,30 +265,6 @@ struct FStoryScene {
   }
   for(auto* M:Frame)M->SetVisibility(false);
   Wave=NewObject<USoundWaveProcedural>(A);Wave->SetSampleRate(48000);Wave->NumChannels=2;Wave->Duration=87.5f;Wave->bLooping=false;
-  FString SubtitleJson;
-  if (FFileHelper::LoadFileToString(SubtitleJson, *(FPaths::ProjectContentDir()/TEXT("Story45/Subtitles.zh-Hans.json"))))
-  {
-   TArray<TSharedPtr<FJsonValue>> Cues;
-   if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(SubtitleJson), Cues))
-   {
-    Wave->bManualWordWrap = true;
-    Wave->bSingleLine = true;
-    for (const TSharedPtr<FJsonValue>& Item : Cues)
-    {
-     const TSharedPtr<FJsonObject> Cue = Item->AsObject();
-     if (!Cue) continue;
-     double Seconds;
-     FString Words;
-     if (Cue->TryGetNumberField(TEXT("time"), Seconds) && Cue->TryGetStringField(TEXT("text"), Words)
-         && Seconds >= 0. && Seconds < Wave->Duration)
-     {
-      FSubtitleCue& Entry = Wave->Subtitles.AddDefaulted_GetRef();
-      Entry.Time = static_cast<float>(Seconds);
-      Entry.Text = FText::FromString(Words);
-     }
-    }
-   }
-  }
   auto Sound=Data(TEXT("dialog.pcm"));Wave->QueueAudio(Sound.GetData(),Sound.Num());
   Audio=NewObject<UAudioComponent>(A);Audio->bAutoActivate=false;Audio->bAllowSpatialization=false;Audio->SetSound(Wave);Audio->RegisterComponent();
   Update(0);
@@ -240,15 +281,18 @@ struct FStoryScene {
   float t=FMath::Max(0.f,Time);
   int mark=t<18.4?0:t<30.5?1:t<43.5?2:t<50.9?3:t<56.55?4:t<85?5:6;
   if(mark!=Stage){
-   if(mark>=3){for(auto* M:First)M->SetVisibility(false);for(auto* M:Second)M->SetVisibility(true);}
+   Finder->SetVisibility(mark<3); ShowKitchen(mark<2);ShowWall(mark>=3);
+   if(mark>=2){for(auto* M:First)M->SetVisibility(false);}
+   if(mark>=3){for(auto* M:Second)M->SetVisibility(true);}
+   UE_LOG(LogTemp,Display,TEXT("Viewfinder visible=%d time=%.3f"),int32(Finder->IsVisible()),t);
    Stage=mark;UE_LOG(LogTemp,Display,TEXT("VR45 stage %d at %.3f"),mark,t);}
-  if(t<=30.55f&&t-LastPose>=.033f){
+  if(LastPose<30.5f && (t-LastPose>=.032f || t>=30.5f)){
    Grandpa.Pose(t);if(t>=18.4)Boy.Pose(t);LastPose=t;
    float pull=Ease(t,4.44,5.28),move=Ease(t,19.83,20.6);
    FRotator R(0,-15+9*pull+6*move,0);
-   for(int i=0;i<Chair.Num();i++)Chair[i]->SetRelativeLocationAndRotation(FVector(242.5-8*pull-2.5*move,55.6-10.1*pull-20.7*move,29)+R.RotateVector(Offset[i]),R);
+   MovingSeat->SetRelativeLocationAndRotation(FVector(185.5-8*pull-8.2*move,55.6-10.1*pull-21.5*move,46),R);
   }
-  Boy.Part->SetVisibility(t>=18.4&&t<33.5);
+  Boy.Part->SetVisibility(t>=18.4&&t<30.5);
   if(prev<0||(t>=30.5&&prev<33.6)){
    float d=1-Ease(t,30.5,33.5);
    for(auto* M:Dining)M->SetVectorParameterValue(TEXT("Tint"),FLinearColor(d,d,d));
@@ -259,23 +303,47 @@ struct FStoryScene {
    for(int i=0;i<Frame.Num();i++){
     auto* M=Frame[i];M->SetVisibility(t>=49.2);
     FVector P=i==0?FVector(106.35,0,0):i==1?FVector(107.5,0,0):i%2==0?FVector(105.8,i==2?-28.5:28.5,0):FVector(105.8,0,i==3?-38.25:38.25);
-    M->SetRelativeLocation(P+FVector(211.4*fly,7.35*fly,100.6*fly));
+    const double k=1-.38*fly;
+    const FVector dims=i==0?FVector(.45,53,70):i==1?FVector(1.6,61,83):i%2==0?FVector(2,4,83):FVector(2,54,6.5);
+    M->SetRelativeScale3D(dims*k);
+    M->SetRelativeLocation(P*k+FVector(106*(1-k)+62*fly,-5*fly,52.7*fly));
    }
   }
   if(t>=85&&prev<87.6)Print(0,t,false);
   float grey=1-Ease(t,56.55,72.7),end=1-Ease(t,85,87.45);
-  float light=Ease(t,53,57)*end;
+  float light=Ease(t,43.5,45)*end;
+  if(Eyes){
+   auto& PP=Eyes->PostProcessSettings;
+   PP.bOverride_ColorSaturation=true;
+   PP.ColorSaturation=FVector4(1,1,1,1-.75f*grey*Ease(t,49,55));
+   PP.bOverride_AutoExposureBias=true;
+   PP.AutoExposureBias=.15f-16.f*(1-end);
+  }
   for(auto* M:Living){M->SetVectorParameterValue(TEXT("Tint"),FLinearColor(light,light,light));M->SetScalarParameterValue(TEXT("Grey"),grey);}
   for(auto* M:Borders){M->SetVectorParameterValue(TEXT("Tint"),FLinearColor(end,end,end));M->SetScalarParameterValue(TEXT("Grey"),1);}
  }
 };
-static FRotator StoryLimit(FRotator Raw){
+static FRotator StoryLimit(FRotator Raw,double Limit){
  Raw.Normalize();
- return FRotator(FMath::Clamp(Raw.Pitch,-18.,18.),FMath::Clamp(Raw.Yaw,-18.,18.),FMath::Clamp(Raw.Roll,-18.,18.));
+ return FRotator(FMath::Clamp(Raw.Pitch,-18.,18.),FMath::Clamp(Raw.Yaw,-Limit,Limit),FMath::Clamp(Raw.Roll,-18.,18.));
 }
 void UStoryLens::GetCameraView(float DeltaTime,FMinimalViewInfo& DesiredView){
  Super::GetCameraView(DeltaTime,DesiredView);
- FRotator InputPose=GetRelativeRotation();
+ // The camera owns the constrained pose. Never feed the clamped pose back as tracking input.
+ const auto* Viewer=Cast<AStoryViewer>(GetOwner());
+ const double Limit=Viewer && Viewer->Scene && Viewer->Scene->Time>=43.5f ? 90. : 18.;
+ FRotator InputPose=HeldView;
+ if(GEngine && GEngine->XRSystem.IsValid()){
+  FQuat Q; FVector Position;
+  if(GEngine->XRSystem->GetCurrentPose(IXRTrackingSystem::HMDDeviceId,Q,Position) && Q.IsNormalized()){
+   FRotator Raw=Q.Rotator();
+   if(!HavePose){PrevYaw=Raw.Yaw;HavePose=true;}
+   ContinuousYaw+=FMath::FindDeltaAngleDegrees(PrevYaw,Raw.Yaw);
+   PrevYaw=Raw.Yaw;
+   Raw.Yaw=FMath::Clamp(ContinuousYaw,-Limit,Limit);
+   HeldView=InputPose=StoryLimit(Raw,Limit);
+  }
+ }
 
 #if WITH_EDITOR
  if(FParse::Param(FCommandLine::Get(),TEXT("StoryProof")))InputPose=Probe;
@@ -288,14 +356,15 @@ void UStoryLens::GetCameraView(float DeltaTime,FMinimalViewInfo& DesiredView){
   }
  }
 #endif
- SetRelativeLocationAndRotation(FVector::ZeroVector,StoryLimit(InputPose));
+ SetRelativeLocationAndRotation(FVector::ZeroVector,StoryLimit(InputPose,Limit));
  DesiredView.Location=GetComponentLocation();
  DesiredView.Rotation=GetComponentRotation();
+ if(Viewer && Viewer->Scene)Viewer->Scene->Words.Show(GetOwner(),TEXT("Story"),Viewer->Scene->Time,DesiredView,70.);
 }
 AStoryMode::AStoryMode(){DefaultPawnClass=AStoryViewer::StaticClass();}
 AStoryViewer::AStoryViewer(){
  PrimaryActorTick.bCanEverTick=true;RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Stand"));
- auto* Camera=CreateDefaultSubobject<UStoryLens>(TEXT("Eyes"));Camera->SetupAttachment(RootComponent);Camera->bLockToHmd=true;
+ auto* Camera=CreateDefaultSubobject<UStoryLens>(TEXT("Eyes"));Camera->SetupAttachment(RootComponent);Camera->bLockToHmd=false;
  auto& PP=Camera->PostProcessSettings;
  PP.bOverride_AutoExposureMethod=true;PP.AutoExposureMethod=AEM_Manual;
  PP.bOverride_AutoExposureApplyPhysicalCameraExposure=true;PP.AutoExposureApplyPhysicalCameraExposure=false;
@@ -304,6 +373,8 @@ AStoryViewer::AStoryViewer(){
 void AStoryViewer::BeginPlay(){
  Super::BeginPlay();
  UHeadMountedDisplayFunctionLibrary::SetTrackingOrigin(EHMDTrackingOrigin::Local);
+ GConfig->GetBool(TEXT("XianYingPreview"),TEXT("PairPreview"),PairPreview,GGameIni);
+ UE_LOG(LogTemp,Display,TEXT("XY12 PairPreview=%d ManualXR=1"),int32(PairPreview));
  Scene=new FStoryScene();Scene->Start(this);
 }
 void AStoryViewer::Tick(float Delta){Super::Tick(Delta);if(!Scene)return;
@@ -314,13 +385,16 @@ void AStoryViewer::Tick(float Delta){Super::Tick(Delta);if(!Scene)return;
   Scene->Update(FMath::Min(Delta*5,.13f));
   auto* Lens=CastChecked<UStoryLens>(Scene->Eyes);
   float t=Scene->Time;
+  if(t>30.15f && t<30.5f)Scene->Finder->SetVisibility(false);else if(t<43.5f)Scene->Finder->SetVisibility(true);
+  if(old<30.24f && t>=30.24f)FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("portrait12.png"),false,false);
   float local=t>=60?t-60:t;
   Lens->Probe=FRotator(0,0,0);
-  if(local>=5&&local<7)Lens->Probe.Yaw=35;
-  if(local>=7&&local<9)Lens->Probe.Yaw=-35;
+  if(local>=5&&local<7)Lens->Probe.Yaw=20+50*(local-5);
+  if(local>=7&&local<9)Lens->Probe.Yaw=-20-50*(local-7);
   if(local>=9&&local<11)Lens->Probe.Pitch=30;
   if(local>=11&&local<13)Lens->Probe.Pitch=-30;
-  for(int stop:{2,6,8,10,12,14,19,24,30,37,43,44,45,48,50,54,59,66,68,70,72,74,84,87}){
+  if(t>60)Lens->Probe=FRotator(0,t<63?115:t<66?45:t<69?-45:t<72?-115:0,0);
+  for(int stop:{2,6,8,10,12,14,19,20,21,22,23,24,26,28,30,37,43,44,45,48,50,54,59,62,64,68,70,72,74,84,87}){
    if(old<stop&&Scene->Time>=stop){ UE_LOG(LogTemp,Display,TEXT("FinderProbe %d in=%s out=%s"),stop,*Lens->Probe.ToString(),*Lens->GetRelativeRotation().ToString()); FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("p%d.png"),Replayed?92:stop),false,false);}
   }
   if(Replayed&&t>3)FPlatformMisc::RequestExit(false);
@@ -328,6 +402,18 @@ void AStoryViewer::Tick(float Delta){Super::Tick(Delta);if(!Scene)return;
   Replayed=true;
  }
 #endif
+ if(PairPreview && !FParse::Param(FCommandLine::Get(),TEXT("StoryProof")) && Scene->Time+Delta>=90.5f){
+  Scene->Audio->Stop();Scene->Wave->ResetAudio();
+  auto Sound=Data(TEXT("dialog.pcm"));Scene->Wave->QueueAudio(Sound.GetData(),Sound.Num());
+  Scene->Time=-1;Scene->LastPose=-1;Scene->Stage=-1;
+  for(auto* M:Scene->Frame)M->SetVisibility(false);
+  for(auto* M:Scene->Paper)M->SetVisibility(false);
+  for(auto* M:Scene->First)M->SetVisibility(true);
+  for(auto* M:Scene->Second)M->SetVisibility(false);
+  Scene->Update(0);
+  UE_LOG(LogTemp,Display,TEXT("XY13 pair restarted, paper=%d"),int32(Scene->Paper[0]->IsVisible()));
+  return;
+ }
  if(Scene->Time<90.5f){
 #if WITH_EDITOR
   const float Before=Scene->Time;
@@ -335,7 +421,7 @@ void AStoryViewer::Tick(float Delta){Super::Tick(Delta);if(!Scene)return;
   Scene->Update(Delta);
 #if WITH_EDITOR
   if(FParse::Param(FCommandLine::Get(),TEXT("XYFiveCheck"))){
-   for(int Sec:{9,12,26,31,41,49,70})if(Before<Sec&&Scene->Time>=Sec)
+   for(int Sec:{2,9,12,26,31,41,49,56,59,70,84,88})if(Before<Sec&&Scene->Time>=Sec)
     FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("full%d.png"),Sec),false,false);
   }
 #endif
@@ -357,3 +443,6 @@ void AStoryViewer::Tick(float Delta){Super::Tick(Delta);if(!Scene)return;
   Scene->Update(0);
  }}
 void AStoryViewer::EndPlay(const EEndPlayReason::Type Reason){delete Scene;Scene=nullptr;Super::EndPlay(Reason);}
+
+
+

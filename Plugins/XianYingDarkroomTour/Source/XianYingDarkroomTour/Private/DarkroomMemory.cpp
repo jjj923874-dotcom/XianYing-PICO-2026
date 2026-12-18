@@ -1,6 +1,7 @@
 #include "DarkroomPhotoInteraction.h"
 #include "MemoryArrival.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -25,11 +26,14 @@ void ADarkroomPhotoInteraction::BeginMemory(APlayerController* PC)
     }
     MemoryTime=0;
     PaperStart=PrintSurface->GetComponentTransform();
+    PrintSurface->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+    Photo->SetVisibility(false);
+    PhotoTarget->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     const auto* Cam=PC->PlayerCameraManager.Get();
     const FVector Eye=Cam->GetCameraLocation();
     FRotator Look=Cam->GetCameraRotation();
-    Look.Roll=0;
-    Look.Pitch=FMath::Clamp(Look.Pitch,-55.,40.);
+
+
     const FVector Right=FRotationMatrix(Look).GetUnitAxis(EAxis::Y);
     PaperEnd=FTransform(FRotationMatrix::MakeFromXZ(Right,-Look.Vector()).ToQuat(),
         Eye+Look.Vector()*65.,FVector(.31,.3875,1));
@@ -51,8 +55,13 @@ void ADarkroomPhotoInteraction::TickMemory(APlayerController* PC,float Dt)
     const float T=MemoryTime+=FMath::Min(Dt,.1f);
     auto Ramp=[T](float A,float B){ return FMath::SmoothStep(A,B,T); };
     auto* Cam=PC->PlayerCameraManager.Get();
-    const float Float=Ramp(2.5f,6.6f);
-    const float Expand=Ramp(7.1f,10.55f);
+    const float Float=Ramp(0.f,2.35f);
+    const FQuat Look=Cam->GetCameraRotation().Quaternion();
+    const FVector Eye=Cam->GetCameraLocation();
+    PaperEnd.SetLocation(Eye+Look.GetForwardVector()*65.);
+    PaperEnd.SetRotation(FRotationMatrix::MakeFromXZ(Look.GetRightVector(),-Look.GetForwardVector()).ToQuat());
+    Night->SetWorldLocationAndRotation(Eye+Look.GetForwardVector()*76.,PaperEnd.GetRotation());
+    const float Expand=Ramp(1.25f,10.55f);
     const float Fade=Ramp(5.7f,7.1f);
     if (NightMID && T>=5.7f)
     {
@@ -71,31 +80,19 @@ void ADarkroomPhotoInteraction::TickMemory(APlayerController* PC,float Dt)
         UE_LOG(LogTemp,Display,TEXT("XYMemory backdrop closed"));
     }
     const float Shine=Ramp(9.9f,10.95f);
-    if (T<2.5f)
     {
-        Motion*=FMath::Exp(-4.f*Dt);
-        if (WaterMaterial) WaterMaterial->SetScalarParameterValue(TEXT("Ripple"),Motion);
-        Water->SetRelativeRotation(FRotator::ZeroRotator);
-    }
-    else
-    {
-        if (Prev<2.5f)
-        {
-            PrintSurface->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
-            Photo->SetVisibility(false);
-        }
         FTransform Pose;
         Pose.Blend(PaperStart,PaperEnd,Float);
         Pose.AddToTranslation(FVector::UpVector*(9*FMath::Sin(Float*PI)+Float*.6*FMath::Sin(T*2.5f)));
         const double Width=FMath::Clamp(1.35*FMath::Tan(FMath::DegreesToRadians(Cam->GetFOVAngle()*.5)),.7,2.6);
         Pose.SetScale3D(FMath::Lerp(Pose.GetScale3D(),FVector(Width,Width*.75,1),Expand));
         PrintSurface->SetWorldTransform(Pose);
-        const float Dust=Ramp(2.5f,4.6f)*(1-Ramp(7.7f,9.8f));
+        const float Dust=Ramp(0.f,2.1f)*(1-Ramp(7.7f,9.8f));
         if (SilverMID) SilverMID->SetScalarParameterValue(TEXT("LightGain"),Dust);
         for (int32 I=0;I<48;++I)
         {
             const float Seed=I*2.39996f;
-            const float Age=FMath::Frac((T-2.5f)*.33f+FMath::Abs(FMath::Sin(I*13.7f)*121.f));
+            const float Age=FMath::Frac(T*.33f+FMath::Abs(FMath::Sin(I*13.7f)*121.f));
             const float Size=.012f*Dust*FMath::Sin(PI*Age)*(.65f+.35f*FMath::Sin(Seed+T*4));
             const FVector Offset(17*FMath::Cos(Seed)+Age*8*FMath::Sin(T+Seed),-19+Age*53,2+8*FMath::Sin(Seed));
             Silver->UpdateInstanceTransform(I,FTransform(PaperEnd.GetRotation(),Pose.GetLocation()+PaperEnd.GetRotation().RotateVector(Offset),FVector(Size)),false,I==47,true);

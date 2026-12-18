@@ -27,3 +27,8 @@
 *.p12
 *.pem
 *.key
+
+/Plugins/**/Binaries/
+/Build/Android/src/
+/Builds/
+/Docs/installed.sha256

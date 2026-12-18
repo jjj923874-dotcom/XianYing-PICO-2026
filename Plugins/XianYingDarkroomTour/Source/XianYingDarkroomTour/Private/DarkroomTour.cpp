@@ -1,4 +1,10 @@
 #include "DarkroomTour.h"
+#include "LevelSequenceActor.h"
+#include "LevelSequencePlayer.h"
+#include "LevelSequence.h"
+#include "EngineUtils.h"
+#include "XYBoundedHead.h"
+#include "XYAudioMix.h"
 #include "AudioDevice.h"
 
 #include "Camera/CameraComponent.h"
@@ -18,8 +24,6 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "MemoryArrival.h"
-#include "Misc/PackageName.h"
-#include "StoryViewOverlay.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraActor.h"
 #include "NiagaraComponent.h"
@@ -34,24 +38,16 @@ public:
             [](UWorld* World, const UWorld::InitializationValues)
             {
                 if (!World->IsGameWorld()) return;
+                XYAudioMix::Apply();
                 World->OnWorldBeginPlay.AddWeakLambda(World, [World]
                 {
                     World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(World, [World]
                     {
-                        if (auto Device = World->GetAudioDevice())
-                        {
-                            const FString Map = UWorld::RemovePIEPrefix(FPackageName::GetShortName(World->GetOutermost()->GetName()));
-                            float AddedDb = 0.f;
-                            if (Map == TEXT("living_room") || Map == TEXT("garden"))
-                                AddedDb = 7.5f;
-                            else if (Map == TEXT("L_VR45") || Map == TEXT("dining_room") || Map == TEXT("portrait_wall"))
-                                AddedDb = 3.f;
-                            const float Gain = 1.65f * FMath::Pow(10.f, AddedDb / 20.f);
-                            Device->SetTransientPrimaryVolume(Gain);
-                            UE_LOG(LogTemp, Display, TEXT("XianYing audio map=%s gain=%.3f change=%+.1f dB"), *Map, Gain, AddedDb);
+                        if(auto Device=World->GetAudioDevice()){
+                            Device->SetTransientPrimaryVolume(1.65f);
+                            UE_LOG(LogTemp,Display,TEXT("XY11 primary gain 1.65 map=%s"),*World->GetMapName());
                         }
                         AMemoryArrival::Enter(World);
-                        AStoryViewOverlay::Enter(World);
                     }));
                 });
             });
@@ -89,9 +85,43 @@ ADarkroomTour::ADarkroomTour()
     TrayHint->SetCastShadow(false);
 }
 
+// The route supplies the base facing. Only memory scenes limit head angles.
+static FQuat DarkroomPose(const FQuat& Raw, const FQuat& Previous)
+{
+    return !Raw.ContainsNaN() && Raw.IsNormalized() ? Raw : Previous;
+}
+
 void ADarkroomTour::BeginPlay()
 {
     Super::BeginPlay();
+#if WITH_EDITOR
+    if(FParse::Param(FCommandLine::Get(),TEXT("XYFiveCheck"))){
+        for(double Sign : {-1.,1.}){
+            const FVector Eye(1,2,3);
+            const FQuat Base = FRotator(0,37,0).Quaternion();
+            FQuat Last = FQuat::Identity;
+            for(int i=0;i<=360;++i){
+                const FQuat Raw = FRotator(Sign*48,Sign*i,Sign*24).Quaternion();
+                Last = DarkroomPose(Raw,Last);
+                const FTransform V = MakeView(Eye,Base,FTransform(Last));
+                checkf(V.GetRotation().Equals(Base*Raw,1.e-6) && V.GetLocation().Equals(Eye),TEXT("darkroom free look"));
+            }
+            checkf(DarkroomPose(FQuat(0,0,0,0),Last).Equals(Last),TEXT("invalid pose"));
+            UE_LOG(LogTemp,Display,TEXT("XY16 darkroom sweep passed sign=%.0f"),Sign);
+            FXYBoundedHead Probe;
+            for(double Angle : {0.,10.,18.,40.,179.,182.,190.,180.,60.,19.,12.,0.}){
+                const auto Pose=Probe.Update(FRotator(0,Sign*Angle,0).Quaternion(),true);
+                checkf(FMath::IsNearlyEqual(Pose.Rotator().Yaw,Sign*FMath::Min(18.,Angle),.001),TEXT("yaw boundary"));
+                checkf(Probe.Update(FQuat::Identity,false).Equals(Pose,.0001),TEXT("tracking dropout"));
+            }
+            for(double Angle : {0.,18.,30.,60.,80.,12.,0.}){
+                const auto Pose=Probe.Update(FRotator(Sign*Angle,0,0).Quaternion(),true);
+                checkf(FMath::IsNearlyEqual(Pose.Rotator().Pitch,Sign*FMath::Min(18.,Angle),.001),TEXT("pitch boundary"));
+            }
+        }
+        UE_LOG(LogTemp,Display,TEXT("XY15 boundary tests passed"));
+    }
+#endif
     SetTrayHintVisible(false);
     bPendingAutoStart = bAutoStart;
 }
@@ -279,7 +309,7 @@ void ADarkroomTour::Tick(float DeltaSeconds)
         Controller->GetInputMouseDelta(MouseX, MouseY);
         DesktopLook.Yaw = FRotator::NormalizeAxis(DesktopLook.Yaw + 0.24 * MouseX);
         DesktopLook.Pitch = FMath::Clamp(DesktopLook.Pitch - 0.24 * MouseY, -89.0, 89.0);
-        HeadOrientation = DesktopLook.Quaternion();
+        HeadOrientation = DarkroomPose(DesktopLook.Quaternion(), HeadOrientation);
     }
     if (bArrived)
     {
@@ -360,7 +390,7 @@ void ADarkroomTour::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         FQuat TrackedRotation;
         if (XR.GetCurrentPose(IXRTrackingSystem::HMDDeviceId, TrackedRotation, TrackedPosition))
         {
-            HeadOrientation = TrackedRotation;
+            HeadOrientation = DarkroomPose(TrackedRotation, HeadOrientation);
             if (UChildActorComponent* Hands = TrackedHands.Get())
             {
                 // Live Link places the wrists in tracking space. Offset its origin by the same
@@ -391,4 +421,16 @@ void ADarkroomTour::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         }
     }
 #endif
+    if(!VoicePlayer.IsValid()){
+        for(TActorIterator<ALevelSequenceActor> It(GetWorld());It;++It){
+            if(It->GetSequence() && It->GetSequence()->GetName()==TEXT("LS_A_Darkroom_Voice")){
+                VoicePlayer=It->GetSequencePlayer();
+                break;
+            }
+        }
+    }
+    if(auto* Voice=VoicePlayer.Get()){
+        const double T=Voice->GetCurrentTime().AsSeconds()-1.5;
+        Words.Show(this,TEXT("Darkroom"),Voice->IsPlaying() || Voice->IsPaused()?T:-1.,OutResult,111.);
+    }
 }

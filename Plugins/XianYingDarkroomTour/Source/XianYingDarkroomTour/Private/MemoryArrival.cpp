@@ -1,4 +1,8 @@
 #include "MemoryArrival.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/FileHelper.h"
+#include "Serialization/MemoryReader.h"
+#include "XYFinderMark.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Camera/CameraComponent.h"
@@ -21,18 +25,44 @@
 
 namespace
 {
+constexpr float FinderDistance = 120.f;
 const FName ViewfinderCameraTag(TEXT("OldHouseViewfinder"));
-const FString LivingRoomShortName(TEXT("living_room"));
+const FString LivingRoomMap(TEXT("living_room"));
 const FString GardenMap(TEXT("garden"));
+}
+
+UFinderRimLayer::UFinderRimLayer()
+{
+    StereoLayerType = SLT_FaceLocked;
+    // Caption pixels change in place, so OpenXR needs a reusable swapchain.
+    bLiveTexture = true;
 }
 
 AMemoryArrival::AMemoryArrival()
 {
-    Lens = CreateDefaultSubobject<UCameraComponent>(TEXT("MemoryLens"));
-    RootComponent = Lens;
+    Lens=CreateDefaultSubobject<UCameraComponent>(TEXT("MemoryLens"));
+    RootComponent=Lens;
+
+    FinderRim = CreateDefaultSubobject<UFinderRimLayer>(TEXT("FinderRim"));
+    FinderRim->SetupAttachment(Lens);
+    FinderRim->SetVisibility(false);
+
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Glass(
+        TEXT("/Game/XianYing/Interactions/Darkroom/Props/M_FinderGlass.M_FinderGlass"));
     static ConstructorHelpers::FObjectFinder<USoundBase> Bridge(
         TEXT("/Game/XianYing/Audio/B02Final/B01_Garden_Bridge.B01_Garden_Bridge"));
     GardenBridge = Bridge.Object;
+    FinderGlass = CreateDefaultSubobject<UFinderGlassPlane>(TEXT("FinderGlass"));
+    FinderGlass->SetupAttachment(Lens);
+    FinderGlass->SetStaticMesh(Plane.Object);
+    FinderGlass->SetMaterial(0, Glass.Object);
+    FinderGlass->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    FinderGlass->SetCastShadow(false);
+    FinderGlass->SetVisibility(false);
+    FinderGlass->SetBoundsScale(2.f);
+    FinderGlass->bNeverDistanceCull = true;
+    FinderGlass->SetTranslucentSortPriority(22);
 }
 
 void AMemoryArrival::Enter(UWorld* World)
@@ -44,7 +74,7 @@ void AMemoryArrival::Enter(UWorld* World)
         if (IsValid(*Existing)) return;
 
     const FString MapName = UWorld::RemovePIEPrefix(FPackageName::GetShortName(World->GetOutermost()->GetName()));
-    const bool bLivingRoom = MapName == LivingRoomShortName;
+    const bool bLivingRoom = MapName == LivingRoomMap;
     ACameraActor* Source = nullptr;
     for (TActorIterator<ACameraActor> It(World); It; ++It)
     {
@@ -73,6 +103,17 @@ void AMemoryArrival::Enter(UWorld* World)
     if (!Shot) return;
     Shot->StartSeconds=World->GetTimeSeconds();
     Shot->bPlayLivingRoomArrival = bLivingRoom;
+    if (UMaterialInstanceDynamic* Frame = Shot->FinderGlass->CreateDynamicMaterialInstance(0))
+    {
+        Frame->SetScalarParameterValue(TEXT("Show"), 1.f);
+        Frame->SetScalarParameterValue(TEXT("Stage"), 3.f);
+        Frame->SetScalarParameterValue(TEXT("Glow"), 0.f);
+        Frame->SetScalarParameterValue(TEXT("Power"), 1.f);
+        Frame->SetScalarParameterValue(TEXT("Pulse"), 0.f);
+        Frame->SetScalarParameterValue(TEXT("ClockSec"), 0.f);
+        Shot->FinderGlass->SetVisibility(true);
+        UE_LOG(LogTemp, Display, TEXT("Old house viewfinder ready in %s"), *MapName);
+    }
     auto* C=Shot->Lens.Get();
     C->bLockToHmd=false;
     C->bConstrainAspectRatio=false;
@@ -107,15 +148,17 @@ void AMemoryArrival::CalcCamera(float Dt,FMinimalViewInfo& View)
     if (bVR)
     {
         // Apply rotation relative to the authored shot, never add head translation.
-        FQuat Head; FVector Ignored;
-        if(GEngine->XRSystem->GetCurrentPose(IXRTrackingSystem::HMDDeviceId,Head,Ignored)){
-            const FRotator Raw=Head.Rotator().GetNormalized();
-            const FRotator Offset(FMath::Clamp(Raw.Pitch,-18.,18.),FMath::Clamp(Raw.Yaw,-18.,18.),FMath::Clamp(Raw.Roll,-18.,18.));
-            View.Rotation=(View.Rotation.Quaternion()*Offset.Quaternion()).Rotator();
-        }
-        if (auto Stereo = GEngine->XRSystem->GetXRCamera())
+        FQuat Head=FQuat::Identity; FVector Ignored;
+        const bool Valid=GEngine->XRSystem->GetCurrentPose(IXRTrackingSystem::HMDDeviceId,Head,Ignored);
+        const FQuat Offset=Head15.Update(Head,Valid);
+        View.Rotation=(View.Rotation.Quaternion()*Offset).Rotator();
+        if (auto Stereo = GEngine->XRSystem->GetXRCamera()){
             Stereo->UseImplicitHMDPosition(true);
+            Stereo->SetupLateUpdate(Lens->GetComponentTransform(),Lens,true);
+        }
     }
+    else if(Head15.Initialized) View.Rotation=(View.Rotation.Quaternion()*Head15.Held.Quaternion()).Rotator();
+    UpdateViewfinder(View, bVR);
     if(FilmCount && bVR){
         const double Side=ViewfinderWidth()*.37;
         FilmCount->SetWorldLocationAndRotation(View.Location+View.Rotation.RotateVector(FVector(105,Side,-Side)),View.Rotation.Quaternion()*FRotator(0,180,0).Quaternion());
@@ -248,4 +291,87 @@ void AMemoryArrival::CalcCamera(float Dt,FMinimalViewInfo& View)
         if (T > 4.2f) FPlatformMisc::RequestExit(false);
     }
 #endif
+}
+
+void AMemoryArrival::UpdateViewfinder(const FMinimalViewInfo& View, bool bVR)
+{
+    if (!FinderGlass->IsVisible()) return;
+
+    const FVector Forward = View.Rotation.Vector();
+    const FVector Right = View.Rotation.Quaternion().GetRightVector();
+    const FQuat Facing = FRotationMatrix::MakeFromXZ(Right, -Forward).ToQuat();
+    const float Side = bVR ? ViewfinderWidth() * .01f
+        : 2.4f * FMath::Tan(FMath::DegreesToRadians(View.FOV * .5f)) * .454f * XYFinderMark::ApertureScale;
+
+    FinderGlass->SetWorldTransform(FTransform(Facing, View.Location + Forward * FinderDistance,
+        FVector(Side * 4.f, Side * 4.f, 1.f)));
+    UpdateCaptions(View,Side);
+
+    if (!FocusMark) InitFocusMark();
+    if(FocusMark){
+        FocusMark->SetVisibility(!(ShutterUnlock>0 && LastSequenceSeconds>=ShutterUnlock && !bPhotoTaken));
+        const double Depth=111.;
+        const double Width=Side*100.*Depth/FinderDistance;
+        FocusMark->SetWorldTransform(FTransform(View.Rotation.Quaternion(),View.Location+Forward*Depth,FVector(1.,Width,Width)));
+    }
+}
+
+void AMemoryArrival::InitFocusMark(){
+    auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/XianYing/Cinematics/VR45/M_Story.M_Story"));
+    if(!Base)return;
+    FocusMark=NewObject<UProceduralMeshComponent>(this);
+    FocusMark->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    FocusMark->SetCastShadow(false);
+    FocusMark->RegisterComponent();
+    TArray<FVector> V; TArray<int32> I; TArray<FColor> C;
+    XYFinderMark::Append(0.,1.,V,I,C);
+    FocusMark->CreateMeshSection(0,V,I,{}, {},C,{},false);
+    auto* Mat=FocusMark->CreateDynamicMaterialInstance(0,Base);
+    TArray<uint8> Data;Data.Init(255,64);
+    auto* White=UTexture2D::CreateTransient(4,4,PF_B8G8R8A8,NAME_None,TConstArrayView64<uint8>(Data.GetData(),64));
+    White->UpdateResource();
+    Mat->SetTextureParameterValue(TEXT("Picture"),White);
+    Mat->SetVectorParameterValue(TEXT("Tint"),FLinearColor::White);
+}
+void AMemoryArrival::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if (DidDisable) UGameplayStatics::SetSubtitlesEnabled(bSavedSubtitles);
+    Super::EndPlay(Reason);
+}
+
+void AMemoryArrival::UpdateCaptions(const FMinimalViewInfo& View,float Side)
+{
+    const bool Prompt=ShutterUnlock>0 && LastSequenceSeconds>=ShutterUnlock && !bPhotoTaken;
+    auto* CaptionPlane=Words.Show(this,bGardenPerformance?TEXT("B02"):TEXT("B01"),LastSequenceSeconds,View,FinderDistance,FinderRim,ViewfinderWidth(),Prompt);
+    if(!CaptionPlane)return;
+    if(!DidDisable){
+        DidDisable=true;
+        bSavedSubtitles=UGameplayStatics::AreSubtitlesEnabled();
+        UGameplayStatics::SetSubtitlesEnabled(false);
+    }
+    constexpr double Depth=FinderDistance;
+    const double Width=Side*100.*Depth/FinderDistance;
+
+    if(Prompt && !PhotoHint15){
+        PhotoHint15=NewObject<UProceduralMeshComponent>(this);
+        PhotoHint15->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        PhotoHint15->SetTranslucentSortPriority(32759);
+        PhotoHint15->SetCastShadow(false);PhotoHint15->RegisterComponent();
+        PhotoHint15->SetMaterial(0,CaptionPlane->GetMaterial(0));
+        const auto& Cue=Words.Captions.Last();
+        const double Half=Cue.Width/1920., Height=(Cue.Bottom-Cue.Top)/960.;
+        const double Top=(Cue.Top+.5)/Words.AtlasHeight, Bottom=(Cue.Bottom-.5)/Words.AtlasHeight;
+        TArray<FVector> Pos={{0,-Half,Height*.5},{0,Half,Height*.5},{0,Half,-Height*.5},{0,-Half,-Height*.5}};
+        TArray<FVector2D> UVs={{.5-Half,Top},{.5+Half,Top},{.5+Half,Bottom},{.5-Half,Bottom}};
+        PhotoHint15->CreateMeshSection(0,Pos,{0,1,2,0,2,3},{},UVs,{FColor::White,FColor::White,FColor::White,FColor::White},{},false);
+        UE_LOG(LogTemp,Display,TEXT("XY15 photo hint"));
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("XYNoPress"))) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/(bGardenPerformance?TEXT("HintGarden.png"):TEXT("HintLiving.png")),false,false);
+#endif
+    }
+    if(PhotoHint15){
+        if(bPhotoTaken && PhotoHint15->IsVisible()) UE_LOG(LogTemp,Display,TEXT("XY18 prompt cleared on shutter"));
+        PhotoHint15->SetVisibility(Prompt && !Words.InXR);
+        PhotoHint15->SetWorldTransform(FTransform(View.Rotation.Quaternion(),View.Location+View.Rotation.RotateVector(FVector(Depth,0,0)),FVector(1,.72*Width,.72*Width)));
+    }
 }

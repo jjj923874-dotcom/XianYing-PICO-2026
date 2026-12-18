@@ -86,7 +86,7 @@ private:
     UPROPERTY()
     TObjectPtr<class USoundBase> Shutter;
     float MemoryTime = -1;
-    float RestTime = 0;
+
     bool bTravelRequested = false;
     bool bMemoryUnavailable = false;
     FTransform PaperStart;

@@ -1,4 +1,6 @@
 #include "MemoryArrival.h"
+#include "ProceduralMeshComponent.h"
+#include "XYFinderMark.h"
 
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -36,6 +38,10 @@ bool AMemoryArrival::ReadPhotoInput(APlayerController* Player)
 {
     static const FKey PicoTrigger(TEXT("PICO_Right_Trigger_Click"));
     static const FKey PicoAxis(TEXT("PICO_Right_Trigger_Axis"));
+    const float Analog=Player->GetInputAnalogKeyState(PicoAxis);
+    const bool TriggerEdge=!TriggerHeld && Analog>.65f;
+    if(Analog<.35f)TriggerHeld=false;
+    if(TriggerEdge)TriggerHeld=true;
     bool PinchEdge=false;
     if(GEngine && GEngine->XRSystem.IsValid()){
         FXRHandTrackingState Hand;
@@ -50,7 +56,7 @@ bool AMemoryArrival::ReadPhotoInput(APlayerController* Player)
     return PinchEdge || Player->WasInputKeyJustPressed(EKeys::LeftMouseButton) ||
         Player->WasInputKeyJustPressed(EKeys::SpaceBar) ||
         Player->WasInputKeyJustPressed(PicoTrigger) ||
-        Player->GetInputAnalogKeyState(PicoAxis) > .65f ||
+        TriggerEdge ||
         Player->WasInputKeyJustPressed(EKeys::OculusTouch_Right_Trigger_Click);
 }
 
@@ -109,7 +115,7 @@ void AMemoryArrival::StartLivingRoomPerformance(APlayerController* Player)
 
 float AMemoryArrival::ViewfinderWidth() const
 {
-    return 109.f;
+    return (bWideShot ? 204.f : 109.f)*XYFinderMark::ApertureScale;
 }
 
 void AMemoryArrival::UpdateLivingRoomPerformance()
@@ -129,6 +135,7 @@ void AMemoryArrival::UpdateLivingRoomPerformance()
         Lens->SetWorldLocationAndRotation(WideCamera->GetActorLocation(), WideCamera->GetActorRotation());
         Lens->SetFieldOfView(WideCamera->GetCameraComponent()->FieldOfView);
         Lens->PostProcessSettings = WideCamera->GetCameraComponent()->PostProcessSettings;
+
         UE_LOG(LogTemp, Display, TEXT("B01 wide camera cut at %.3f"), Time);
     }
     const bool bTurnOnTelevision = Time >= TelevisionReveal;
@@ -149,10 +156,14 @@ void AMemoryArrival::UpdateLivingRoomPerformance()
             FParse::Param(FCommandLine::Get(), TEXT("XYB01ToB02Check")) ||
             FParse::Param(FCommandLine::Get(), TEXT("XYOldHouseFinalRender"));
 #endif
-        if (!bShutterQueued && bShutterPaused && GetWorld()->GetTimeSeconds()-WaitStart>=5.0){
+#if WITH_EDITOR
+        if (FParse::Param(FCommandLine::Get(),TEXT("XYFiveCheck")) && FParse::Param(FCommandLine::Get(),TEXT("XYNoPress")) &&
+            !bShutterQueued && bShutterPaused && GetWorld()->GetTimeSeconds()-WaitStart>=7.0){
+            checkf(!bPhotoTaken && PhotoHint15 && PhotoHint15->IsVisible(),TEXT("Expected prompt during hold"));
             bShutterQueued=true;
-            UE_LOG(LogTemp,Display,TEXT("XY11 B01 auto shutter after 5s"));
+            UE_LOG(LogTemp,Display,TEXT("XY18 simulated press after hold"));
         }
+#endif
         if (bShutterQueued && bShutterPaused)
         {
             Sequence->Play();

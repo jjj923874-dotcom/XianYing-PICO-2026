@@ -347,11 +347,11 @@ void ADarkroomPhotoInteraction::Tick(float DeltaSeconds)
         FVector Rim = TrayBounds.GetCenter();
         Rim[GripAxis] = RimOffset(GripAxis, GripSign) + GripSign * 14.f;
         Rim.Z = TrayBounds.Max.Z + 17.f + FMath::Clamp((PreviewTime - 1.6f) / 0.6f, 0.f, 1.f) * 3.f
-            + 2.5f * FMath::Sin(FMath::Max(0.f, PreviewTime - 2.6f) * 4.5f);
+            - 3.f * FMath::Clamp((PreviewTime-2.35f)/.45f,0.f,1.f);
         Hands[TestHand] = { Eye, (PhotoTarget->GetComponentLocation()-Eye).GetSafeNormal(), true, true,
-            (PreviewTime > 0.3f && PreviewTime < 0.65f) || (PreviewTime > 1.35f && PreviewTime < 8.0f),
-            Rest.TransformPosition(Rim), PreviewTime > 1.35f && PreviewTime < 8.0f ? 1.f : 100.f };
-        if (TestHand == 1 && ((PreviewTime > 2.2f && PreviewTime < 2.3f) || PreviewTime > 8.f))
+            (PreviewTime > 0.3f && PreviewTime < 0.65f) || (PreviewTime > 1.35f && PreviewTime < 6.95f),
+            Rest.TransformPosition(Rim), PreviewTime > 1.35f && PreviewTime < 6.95f ? 1.f : 100.f };
+        if (TestHand == 1 && ((PreviewTime > 2.2f && PreviewTime < 2.3f) || PreviewTime > 2.95f))
             Hands[TestHand] = {};
         if (PreviewTime >= .2f && PreviewTime-DeltaSeconds < .2f)
         {
@@ -445,16 +445,16 @@ void ADarkroomPhotoInteraction::Tick(float DeltaSeconds)
                 const int32 Direction = Lift > StrokeEdge ? 1 : -1;
                 if (StrokeDirection && Direction != StrokeDirection && DevelopedTarget < 1.f)
                 {
-                    DevelopedTarget = FMath::Min(1.f, DevelopedTarget + 0.166667f);
+                    DevelopedTarget = 1.f;
                     UE_LOG(LogTemp, Display, TEXT("DarkroomDeveloper stroke target=%.3f"), DevelopedTarget);
                 }
                 StrokeEdge = Lift;
                 StrokeDirection = Direction;
             }
         }
-        if (PrintMaterial && Development < DevelopedTarget && bGripping)
+        if (PrintMaterial && Development < DevelopedTarget)
         {
-            Development = FMath::FInterpConstantTo(Development,DevelopedTarget,Dt,0.34f);
+            Development = FMath::FInterpConstantTo(Development,DevelopedTarget,Dt,1.65f);
             PrintMaterial->SetScalarParameterValue(TEXT("Development"),Development);
         }
         // Hinge on the opposite bottom edge: only the gripped rim rises, the far rim stays on the table.
@@ -481,7 +481,7 @@ void ADarkroomPhotoInteraction::Tick(float DeltaSeconds)
         if (WaterMaterial) WaterMaterial->SetScalarParameterValue(TEXT("Ripple"),Motion);
 
         // Guide: a pulsing strip on the grip rim with bobbing up/down arrows, until the print is done.
-        const bool bShowHint = bPhotoInTray && !bGripping && Development < 0.999f;
+        const bool bShowHint = bPhotoInTray && !bGripping && DevelopedTarget < 0.999f;
         if (bShowHint && int32(HintTime) != int32(HintTime + Dt))
         {
             // Once a second while waiting for a grip: where each tracked hand is relative to the grip rim.
@@ -523,15 +523,20 @@ void ADarkroomPhotoInteraction::Tick(float DeltaSeconds)
                 FScreenshotRequest::RequestScreenshot(false);
         }
 #endif
-        const bool Settled = bPhotoInTray && Development >= .9999f && !bGripping && Support<0 && Lift<.02f
-            && TrayFrame->GetComponentTransform().Equals(Rest,.025);
-        RestTime = Settled ? RestTime+Dt : 0.f;
+        const bool Ready = bPhotoInTray && Development >= .9999f;
         bool AllowMemory = true;
 #if WITH_EDITOR
         AllowMemory = !Check || FParse::Param(FCommandLine::Get(),TEXT("XYMemoryCheck"));
 #endif
-        if (AllowMemory && !bMemoryUnavailable && RestTime>.45f && Player && Player->PlayerCameraManager)
+        if (AllowMemory && !bMemoryUnavailable && Ready && Player && Player->PlayerCameraManager)
+        {
+            UE_LOG(LogTemp,Display,TEXT("XY18 developed autoplay grip=%d"),int(bGripping));
             BeginMemory(Player);
+            Support=-1;
+            Lift=0;
+            TrayFrame->SetWorldTransform(Rest);
+            Water->SetRelativeRotation(FRotator::ZeroRotator);
+        }
         return;
     }
 

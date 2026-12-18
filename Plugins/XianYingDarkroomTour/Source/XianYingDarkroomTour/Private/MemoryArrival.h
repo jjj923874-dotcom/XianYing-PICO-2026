@@ -4,6 +4,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/StereoLayerComponent.h"
 #include "GameFramework/Actor.h"
+#include "XYBoundedHead.h"
+#include "XYCaption.h"
 #include "MemoryArrival.generated.h"
 
 class UTexture2D;
@@ -14,6 +16,24 @@ class USoundBase;
 class UPackage;
 class ACameraActor;
 class APlayerController;
+
+UCLASS()
+class UFinderGlassPlane : public UStaticMeshComponent
+{
+    GENERATED_BODY()
+public:
+#if UE_WITH_PSO_PRECACHING
+    virtual bool UsePSOPrecacheRenderProxyDelay() const override { return false; }
+#endif
+};
+
+UCLASS()
+class UFinderRimLayer : public UStereoLayerComponent
+{
+    GENERATED_BODY()
+public:
+    UFinderRimLayer();
+};
 
 UCLASS()
 class AMemoryArrival : public AActor
@@ -28,6 +48,19 @@ public:
     virtual void CalcCamera(float Dt, FMinimalViewInfo& View) override;
 
 private:
+    void UpdateViewfinder(const FMinimalViewInfo& View, bool bVR);
+    FXYBoundedHead Head15;
+    bool TriggerHeld=false;
+    UPROPERTY()
+    TObjectPtr<class UProceduralMeshComponent> FocusMark;
+    void InitFocusMark();
+    FXYCaption Words;
+    UPROPERTY(Transient)
+    TObjectPtr<class UProceduralMeshComponent> PhotoHint15;
+    bool DidDisable=false;
+    bool bSavedSubtitles=false;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    void UpdateCaptions(const FMinimalViewInfo& View,float Side);
     void StartLivingRoomPerformance(APlayerController* Player);
     void UpdateLivingRoomPerformance();
     void StartGardenPerformance(APlayerController* Player);
@@ -38,6 +71,11 @@ private:
     bool bPinchHeld = true;
     bool ReadPhotoInput(APlayerController* Player);
     float ViewfinderWidth() const;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> FinderGlass;
+    UPROPERTY()
+    TObjectPtr<UFinderRimLayer> FinderRim;
 
 
     float StartSeconds = 0;

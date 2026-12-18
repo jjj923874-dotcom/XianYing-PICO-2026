@@ -1,0 +1,23 @@
+﻿显影 v1.6  |  UE 5.8.4  |  com.xianying.fivemerge  |  版本码 7
+本次以 v1.5 为基线。第一关 DarkroomTour.cpp 的 DarkroomPose 直接采用有效的头显旋转，跟踪失效保留上一姿态。路线与位置不变，允许向左右看满一圈和自由抬头低头。桌面预览保留鼠标俯仰 ±89°。第二至五关沿用 v1.5。旧版说明及截图仅供参考。
+桌面无声离屏测试通过。模拟头姿双向逐度转满 360°，含跨越 180°、俯仰、侧倾、无效输入和路线朝向叠加。模拟拍照与超时两条流程均回到暗房。自动测试到达托盘会强制看向托盘，实际体验请勿带 XYTrayCheck 启动。
+PICO 未实测。请在移动中和停在托盘前分别左右看向侧后方，确认无 18° 限制、越过正后方无跳转、回正手位一致。显影后确认第二关恢复原有限角，第五关结束回暗房后再次检查。
+Press
+XY16 darkroom sweep passed sign=-1
+XY16 darkroom sweep passed sign=1
+XY15 boundary tests passed
+B01 first photo taken at 108.667, 2 frames remaining
+B02 second photo taken at 57.933, 1 frame remaining
+XY5 Garden to Dining at 72.933
+XY5 Wall to Darkroom
+
+NoPress
+XY16 darkroom sweep passed sign=-1
+XY16 darkroom sweep passed sign=1
+XY15 boundary tests passed
+XY11 B01 auto shutter after 5s
+B01 first photo taken at 108.667, 2 frames remaining
+XY11 B02 auto shutter after 5s
+B02 second photo taken at 57.933, 1 frame remaining
+XY5 Garden to Dining at 72.933
+XY5 Wall to Darkroom

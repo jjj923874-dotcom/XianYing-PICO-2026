@@ -1,0 +1,30 @@
+﻿显影 v1.8 ｜ UE 5.8.4 ｜ com.xianying.fivemerge ｜ 版本码 9
+暗房保留显影前相纸入盘和摇盘。显影完成后立即脱离红盘，自动浮到视线前并放大。无需松手或拿照片。
+第二、三关请按右扳机或右手捏合。拍照提示出现后须拍照才能继续。检查测试命令 TestNoInput 会在等待 7 秒后注入模拟输入，仅编辑器有此行为。
+XYCaption.cpp 在头显中合成朝向锁定的文字。客厅、花园在同一张取景框纹理内绘制字幕与拍照提示，桌面另用预览平面。转头、双眼、实际快门及字幕清晰度需在 PICO 验证。
+花园来源为 45w混合.zip 的 Mobile.ply、Shell.fbx、Architecture.png。素材在 SourceArt/B01_B02/B02/Garden18。Production/garden 使用 B02/Garden18 资产。高斯导入默认 RH_RDF，单位 100，Actor 四元数 XYZW 为 -0.5,-0.5,-0.5,0.5，原点不平移，等比 1。建筑网格合并导入，双面无光照材质。保留原摄影机、角色、时间线。旧的 Donor14 中 garden 和 B02 环境已经从覆盖清单剔除，请沿用 Tools/UE.ps1 和 donor18.sha256。
+桌面无声离屏记录如下。未通过头显验收。
+Press Darkroom 17/17
+Press B01 38/38
+Press B02 25/25
+Press Story 24/24
+XY18 developed autoplay grip=1
+XYMemory travel
+B01 first photo taken at 108.633, 2 frames remaining
+XY18 prompt cleared on shutter
+B02 second photo taken at 57.900, 1 frame remaining
+XY18 prompt cleared on shutter
+XY5 Garden to Dining at 72.900
+NoPress Darkroom 17/17
+NoPress B01 38/38
+NoPress B02 25/25
+NoPress Story 24/24
+XY18 developed autoplay grip=1
+XYMemory travel
+XY18 simulated press after hold
+B01 first photo taken at 108.633, 2 frames remaining
+XY18 prompt cleared on shutter
+XY18 simulated press after hold
+B02 second photo taken at 57.900, 1 frame remaining
+XY18 prompt cleared on shutter
+XY5 Garden to Dining at 72.900

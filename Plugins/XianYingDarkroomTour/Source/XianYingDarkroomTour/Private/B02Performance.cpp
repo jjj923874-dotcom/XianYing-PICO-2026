@@ -1,4 +1,5 @@
 #include "MemoryArrival.h"
+#include "ProceduralMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
 
 #include "Camera/CameraComponent.h"
@@ -81,10 +82,14 @@ void AMemoryArrival::UpdateGardenPerformance()
             FParse::Param(FCommandLine::Get(), TEXT("XYB02FinalCheck")) ||
             FParse::Param(FCommandLine::Get(), TEXT("XYOldHouseFinalRender"));
 #endif
-        if (!bShutterQueued && bShutterPaused && GetWorld()->GetTimeSeconds()-WaitStart>=5.0){
+#if WITH_EDITOR
+        if (FParse::Param(FCommandLine::Get(),TEXT("XYFiveCheck")) && FParse::Param(FCommandLine::Get(),TEXT("XYNoPress")) &&
+            !bShutterQueued && bShutterPaused && GetWorld()->GetTimeSeconds()-WaitStart>=7.0){
+            checkf(!bPhotoTaken && PhotoHint15 && PhotoHint15->IsVisible(),TEXT("Expected prompt during hold"));
             bShutterQueued=true;
-            UE_LOG(LogTemp,Display,TEXT("XY11 B02 auto shutter after 5s"));
+            UE_LOG(LogTemp,Display,TEXT("XY18 simulated press after hold"));
         }
+#endif
         if (bShutterQueued && bShutterPaused)
         {
             Playback->Play();
