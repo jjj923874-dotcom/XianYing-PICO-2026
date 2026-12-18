@@ -65,6 +65,7 @@ private:
     TObjectPtr<UWidgetComponent> Caption;
     TSharedPtr<STextBlock> CaptionText;
     TSharedPtr<STextBlock> StereoCaptionText;
+    TSharedPtr<SWidget> StereoCaptionPlate;
     TSharedPtr<SWidget> StereoWidget;
     FSlateBrush StereoRimBrush;
     FWidgetRenderer* StereoRenderer = nullptr;

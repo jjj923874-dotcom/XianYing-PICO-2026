@@ -15,8 +15,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
-#include "RenderingThread.h"
+#include "RenderDeferredCleanup.h"
 #include "Slate/WidgetRenderer.h"
+#include "StereoRendering.h"
 #include "SubtitleManager.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
@@ -151,7 +152,7 @@ void AStoryViewOverlay::ShowSubtitle(const FText& Text)
         if (StereoCaptionText)
         {
             StereoCaptionText->SetText(Text);
-            StereoCaptionText->SetVisibility(Text.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+            StereoCaptionPlate->SetVisibility(Text.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
         }
         bStereoNeedsRedraw = true;
         if (!Text.IsEmpty()) Caption->RequestRedraw();
@@ -192,7 +193,10 @@ void AStoryViewOverlay::Tick(float DeltaSeconds)
     const FQuat Facing = FRotationMatrix::MakeFromXZ(Pose.GetRightVector(), -Forward).ToQuat();
     const bool bVR = GEngine && GEngine->XRSystem.IsValid()
         && GEngine->XRSystem->IsHeadTrackingAllowedForWorld(*GetWorld());
-    bool bDrawStereo = bVR;
+    const bool bCanPresentStereo = bVR && GEngine->StereoRenderingDevice.IsValid()
+        && GEngine->StereoRenderingDevice->IsStereoEnabled()
+        && GEngine->StereoRenderingDevice->GetStereoLayers();
+    bool bDrawStereo = bCanPresentStereo;
 #if WITH_EDITOR
     bDrawStereo |= FParse::Param(FCommandLine::Get(), TEXT("XYCheckHeadsetLayer"));
 #endif
@@ -201,13 +205,14 @@ void AStoryViewOverlay::Tick(float DeltaSeconds)
         if (!StereoTarget) InitStereoOverlay();
         if (StereoTarget && bStereoNeedsRedraw) DrawStereoOverlay();
     }
-    const bool bStereoActive = bVR && StereoTarget;
+    const bool bStereoActive = bCanPresentStereo && StereoTarget;
     Rim->SetVisibility(bStereoActive);
     Mask->SetVisibility(!bStereoActive);
     Caption->SetVisibility(!bStereoActive && !LastCaption.IsEmpty());
     if (bStereoActive) return;
 
-    const double Opening = MaskDepth * 2. * FMath::Tan(FMath::DegreesToRadians(View.FOV * .5)) * .454;
+    const double Opening = bVR ? VRWidth
+        : MaskDepth * 2. * FMath::Tan(FMath::DegreesToRadians(View.FOV * .5)) * .454;
     Mask->SetWorldTransform(FTransform(Facing, View.Location + Forward * MaskDepth,
         FVector(Opening * .04, Opening * .04, 1.)));
     const double CaptionOpening = Opening * CaptionDepth / MaskDepth;
@@ -231,22 +236,21 @@ void AStoryViewOverlay::InitStereoOverlay()
         {
             const float U = FMath::Abs((X + .5f) / Size - .5f) * 3.f;
             const float V = FMath::Abs((Y + .5f) / Size - .5f) * 3.f;
-            constexpr float Radius = .063f;
+            constexpr float Radius = .034f;
             const float A = U - (.5f - Radius);
             const float B = V - (.5f - Radius);
             const FVector2f Corner(FMath::Max(0.f, A), FMath::Max(0.f, B));
             const float Edge = Corner.Size() + FMath::Min(FMath::Max(A, B), 0.f) - Radius;
-            const float Opacity = FMath::SmoothStep(-.024f, .024f, Edge);
-            const float Lip = FMath::Max(0.f, 1.f - FMath::Abs(Edge - .039f) * 26.f);
+            const float Opacity = FMath::SmoothStep(-.019f, .018f, Edge);
+            const float Lip = 1.f - FMath::SmoothStep(.002f, .026f, FMath::Abs(Edge - .041f));
 
             const float Along = FMath::Max(U, V);
             const float Across = FMath::Min(U, V);
-            const float Mark = FMath::SmoothStep(.15f, .156f, Along) *
-                (1.f - FMath::SmoothStep(.235f, .241f, Along)) *
-                (1.f - FMath::SmoothStep(.001f, .004f, Across));
-            const uint8 Alpha = uint8(255.f * FMath::Max(Opacity, .78f * Mark));
-            const uint8 Light = uint8(45.f * Lip);
-            Pixels[Y * Size + X] = FColor(Light, Light, Light, Alpha);
+            const float Mark = FMath::SmoothStep(.151f, .154f, Along) *
+                (1.f - FMath::SmoothStep(.241f, .244f, Along)) *
+                (1.f - FMath::SmoothStep(.00125f, .0025f, Across));
+            const uint8 Alpha = uint8(255.f * FMath::Max(Opacity, .9f * Mark));
+            Pixels[Y * Size + X] = FColor(uint8(42.f * Lip), uint8(47.f * Lip), uint8(51.f * Lip), Alpha);
         }
     }
     Bulk.Unlock();
@@ -255,9 +259,9 @@ void AStoryViewOverlay::InitStereoOverlay()
     StereoRimBrush.DrawAs = ESlateBrushDrawType::Image;
     StereoRimBrush.SetResourceObject(RimTexture);
     StereoRimBrush.SetImageSize(FVector2D(StereoPixels));
-    const TSharedRef<SWidget> TextPlate = MakeCaption(StereoCaptionText, 27.f, StereoOpening * .82f);
+    StereoCaptionPlate = MakeCaption(StereoCaptionText, 27.f, StereoOpening * .82f);
     StereoCaptionText->SetText(LastCaption);
-    StereoCaptionText->SetVisibility(LastCaption.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+    StereoCaptionPlate->SetVisibility(LastCaption.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
     StereoWidget = SNew(SConstraintCanvas)
         + SConstraintCanvas::Slot()
             .Anchors(FAnchors(0.f, 0.f, 1.f, 1.f))
@@ -271,7 +275,7 @@ void AStoryViewOverlay::InitStereoOverlay()
             .Offset(FMargin(0.f, StereoOpening * .32f, StereoOpening * .88f, 90.f))
             .ZOrder(1)
             [
-                TextPlate
+                StereoCaptionPlate.ToSharedRef()
             ];
     StereoRenderer = new FWidgetRenderer(false, true);
     StereoTarget = FWidgetRenderer::CreateTargetFor(FVector2D(StereoPixels), TF_Bilinear, false);

@@ -18,6 +18,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "MemoryArrival.h"
+#include "Misc/PackageName.h"
 #include "StoryViewOverlay.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraActor.h"
@@ -37,9 +38,17 @@ public:
                 {
                     World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(World, [World]
                     {
-                        if(auto Device=World->GetAudioDevice()){
-                            Device->SetTransientPrimaryVolume(1.65f);
-                            UE_LOG(LogTemp,Display,TEXT("XY11 primary gain 1.65 map=%s"),*World->GetMapName());
+                        if (auto Device = World->GetAudioDevice())
+                        {
+                            const FString Map = UWorld::RemovePIEPrefix(FPackageName::GetShortName(World->GetOutermost()->GetName()));
+                            float AddedDb = 0.f;
+                            if (Map == TEXT("living_room") || Map == TEXT("garden"))
+                                AddedDb = 7.5f;
+                            else if (Map == TEXT("L_VR45") || Map == TEXT("dining_room") || Map == TEXT("portrait_wall"))
+                                AddedDb = 3.f;
+                            const float Gain = 1.65f * FMath::Pow(10.f, AddedDb / 20.f);
+                            Device->SetTransientPrimaryVolume(Gain);
+                            UE_LOG(LogTemp, Display, TEXT("XianYing audio map=%s gain=%.3f change=%+.1f dB"), *Map, Gain, AddedDb);
                         }
                         AMemoryArrival::Enter(World);
                         AStoryViewOverlay::Enter(World);

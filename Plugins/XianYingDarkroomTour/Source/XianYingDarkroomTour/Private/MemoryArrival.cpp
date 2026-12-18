@@ -22,7 +22,7 @@
 namespace
 {
 const FName ViewfinderCameraTag(TEXT("OldHouseViewfinder"));
-const FString LivingRoomMap(TEXT("living_room"));
+const FString LivingRoomShortName(TEXT("living_room"));
 const FString GardenMap(TEXT("garden"));
 }
 
@@ -44,7 +44,7 @@ void AMemoryArrival::Enter(UWorld* World)
         if (IsValid(*Existing)) return;
 
     const FString MapName = UWorld::RemovePIEPrefix(FPackageName::GetShortName(World->GetOutermost()->GetName()));
-    const bool bLivingRoom = MapName == LivingRoomMap;
+    const bool bLivingRoom = MapName == LivingRoomShortName;
     ACameraActor* Source = nullptr;
     for (TActorIterator<ACameraActor> It(World); It; ++It)
     {
